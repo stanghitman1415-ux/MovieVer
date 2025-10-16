@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MovieVerse — ค้นหาหนังด้วยแท็ก</title>
+
+  <!-- Tailwind via CDN (สำหรับดีไซน์แบบในภาพ) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    /* เพิ่มเงาและขนาดรูปให้ใกล้เคียง mockup */
+    .movie-card img { height: 180px; object-fit: cover; }
+    .tag-btn { transition: all .12s ease; }
+    .tag-btn:hover { transform: translateY(-2px); }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+  <!-- NAVBAR -->
+  <header class="bg-red-600 text-white">
+    <div class="max-w-6xl mx-auto flex items-center gap-4 p-4">
+      <h1 class="text-2xl font-bold">MovieVerse</h1>
+      <form id="nav-search-form" class="flex flex-1">
+        <input id="nav-search" class="w-full px-3 py-2 rounded-l text-black" placeholder="ค้นหาหนังที่คุณอยากดู..." />
+        <button class="bg-white text-red-600 px-4 py-2 rounded-r">ค้นหา</button>
+      </form>
+      <button id="open-favs" class="ml-4 bg-white text-red-600 px-3 py-1 rounded shadow">รายการโปรด</button>
+    </div>
+  </header>
+
+  <!-- LAYOUT -->
+  <main class="max-w-6xl mx-auto p-6">
+    <div class="flex gap-6">
+
+      <!-- SIDEBAR -->
+      <aside class="w-64">
+        <section class="mb-6">
+          <h3 class="text-xl font-semibold mb-2">แท็กยอดนิยม</h3>
+          <div id="popular-tags" class="flex flex-wrap gap-2"></div>
+        </section>
+
+        <section class="bg-white p-4 rounded shadow">
+          <h4 class="font-semibold">ตัวกรอง (ตัวอย่าง)</h4>
+          <p class="text-sm text-gray-500 mt-2">เลือกแท็กหรือค้นหาจากด้านบนเพื่อกรอง</p>
+        </section>
+      </aside>
+
+      <!-- MAIN -->
+      <section class="flex-1">
+        <div class="mb-6 flex items-center justify-between">
+          <h2 id="results-title" class="text-2xl font-bold">หนังมาแรง</h2>
+        </div>
+
+        <!-- FILTER BAR -->
+        <div class="mb-4 flex gap-3 items-center">
+          <input id="discover-query" class="flex-1 px-3 py-2 rounded border" placeholder="พิมพ์คำค้นหรือแท็ก เช่น แม่มด 1980s Fantasy" />
+          <select id="year-filter" class="px-3 py-2 rounded border">
+            <option value="">ทุกปี</option>
+            <option value="1980">1980s</option>
+            <option value="1990">1990s</option>
+            <option value="2000">2000s</option>
+          </select>
+          <button id="discover-btn" class="bg-red-600 text-white px-4 py-2 rounded">ค้นหา</button>
+        </div>
+
+        <!-- RESULTS GRID -->
+        <div id="results-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+
+        <!-- EMPTY / LOADING -->
+        <p id="results-msg" class="mt-6 text-gray-500"></p>
+      </section>
+    </div>
+  </main>
+
+  <!-- DETAIL MODAL -->
+  <div id="detail-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded shadow max-w-4xl w-full overflow-auto p-6">
+      <button id="close-modal" class="mb-4 px-3 py-1 border rounded">ปิด</button>
+      <div id="detail-content"></div>
+    </div>
+  </div>
+
+  <!-- FAVS PANEL -->
+  <div id="favs-panel" class="fixed right-4 bottom-4 w-96 bg-white rounded shadow p-4 hidden">
+    <div class="flex justify-between items-center mb-3">
+      <h4 class="font-semibold">รายการโปรดของฉัน</h4>
+      <button id="close-favs" class="px-2 py-1 border rounded">ปิด</button>
+    </div>
+    <div id="favs-list" class="space-y-3"></div>
+    <p id="no-favs" class="text-sm text-gray-500 mt-2">ยังไม่มีรายการโปรด — ไปที่ค้นหาแล้วกด \"เพิ่มในคลัง\"</p>
+  </div>
+
+  <!-- Template and Script -->
+  <script>
+    /********************************
+     * MovieVerse - single HTML + JS
+     * ใช้ OMDb API key ที่ผู้ใช้ให้มา
+     ********************************/
+    const OMDB_API_KEY = '85bc65c7'; // ของผู้ใช้
+    const OMDB_BASE = 'https://www.omdbapi.com/'; // ใช้ fetch แบบ query params
+
+    // แท็กยอดนิยมตัวอย่าง (ตามภาพ)
+    const popularTags = ['แม่มด','1980s','Fantasy','Romance','เวทมนตร์','แผ่นดาชี'];
+
+    // Elements
+    const tagsContainer = document.getElementById('popular-tags');
+    const resultsGrid = document.getElementById('results-grid');
+    const resultsTitle = document.getElementById('results-title');
+    const resultsMsg = document.getElementById('results-msg');
+    const discoverQuery = document.getElementById('discover-query');
+    const discoverBtn = document.getElementById('discover-btn');
+    const navSearchForm = document.getElementById('nav-search-form');
+    const navSearchInput = document.getElementById('nav-search');
+    const detailModal = document.getElementById('detail-modal');
+    const detailContent = document.getElementById('detail-content');
+    const closeModalBtn = document.getElementById('close-modal');
+    const favsPanel = document.getElementById('favs-panel');
+    const openFavsBtn = document.getElementById('open-favs');
+    const closeFavsBtn = document.getElementById('close-favs');
+    const favsList = document.getElementById('favs-list');
+    const noFavsText = document.getElementById('no-favs');
+
+    // localStorage key
+    const STORAGE_KEY = 'mv_favs_v1';
+
+    // โหลดแท็กยอดนิยม
+    function renderTags() {
+      tagsContainer.innerHTML = '';
+      popularTags.forEach(t => {
+        const btn = document.createElement('button');
+        btn.textContent = t;
+        btn.className = 'tag-btn px-3 py-1 rounded-full border bg-gray-100 text-gray-800 text-sm';
+        btn.onclick = () => {
+          discoverQuery.value = t;
+          doSearch(t);
+        };
+        tagsContainer.appendChild(btn);
+      });
+    }
+
+    // ดึงข้อมูลจาก OMDb (search by query)
+    async function omdbSearch(q, page = 1) {
+      if (!q || !q.trim()) return { Response: 'False', Error: 'Empty query' };
+      const url = `${OMDB_BASE}?apikey=${OMDB_API_KEY}&s=${encodeURIComponent(q)}&page=${page}`;
+      try {
+        const r = await fetch(url);
+        return await r.json();
+      } catch (e) {
+        return { Response: 'False', Error: e.message || 'Network error' };
+      }
+    }
+
+    // ดึงรายละเอียดหนังตาม imdbID
+    async function omdbGetById(id) {
+      const url = `${OMDB_BASE}?apikey=${OMDB_API_KEY}&i=${encodeURIComponent(id)}&plot=full`;
+      try {
+        const r = await fetch(url);
+        return await r.json();
+      } catch (e) {
+        return { Response: 'False', Error: e.message || 'Network error' };
+      }
+    }
+
+    // แสดงผลการค้นหาเป็นการ์ด
+    function renderResults(items) {
+      resultsGrid.innerHTML = '';
+      if (!items || !items.length) {
+        resultsMsg.textContent = 'ไม่มีผลลัพธ์ — ลองเปลี่ยนคำค้นหรือแท็ก';
+        return;
+      }
+      resultsMsg.textContent = '';
+      items.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'movie-card bg-white rounded shadow overflow-hidden';
+
+        // poster
+        const img = document.createElement('img');
+        img.src = (item.Poster && item.Poster !== 'N/A') ? item.Poster : 'https://via.placeholder.com/300x450?text=No+Image';
+        img.alt = item.Title;
+        img.className = 'w-full';
+
+        // content
+        const body = document.createElement('div');
+        body.className = 'p-4';
+        const title = document.createElement('h3');
+        title.className = 'text-lg font-semibold';
+        title.textContent = item.Title;
+        const meta = document.createElement('p');
+        meta.className = 'text-sm text-gray-500';
+        meta.textContent = `${item.Year} • ${item.Type || ''}`;
+
+        // actions
+        const actions = document.createElement('div');
+        actions.className = 'mt-3 flex justify-between items-center';
+
+        const detailBtn = document.createElement('button');
+        detailBtn.className = 'px-3 py-1 border rounded';
+        detailBtn.textContent = 'ดูรายละเอียด';
+        detailBtn.onclick = () => openDetail(item.imdbID);
+
+        const favBtn = document.createElement('button');
+        favBtn.className = 'px-3 py-1 border rounded';
+        favBtn.textContent = isFav(item.imdbID) ? '♥ อยู่ในรายการ' : '♡ เพิ่มในคลัง';
+        favBtn.onclick = () => {
+          toggleFavLocal(item);
+          favBtn.textContent = isFav(item.imdbID) ? '♥ อยู่ในรายการ' : '♡ เพิ่มในคลัง';
+        };
+
+        actions.appendChild(detailBtn);
+        actions.appendChild(favBtn);
+
+        body.appendChild(title);
+        body.appendChild(meta);
+        body.appendChild(actions);
+
+        card.appendChild(img);
+        card.appendChild(body);
+
+        // click poster to open detail too
+        img.addEventListener('click', () => openDetail(item.imdbID));
+
+        resultsGrid.appendChild(card);
+      });
+    }
+
+    // เปิด modal รายละเอียด
+    async function openDetail(imdbID) {
+      detailContent.innerHTML = '<p>กำลังโหลด...</p>';
+      detailModal.style.display = 'flex';
+      const data = await omdbGetById(imdbID);
+      if (!data || data.Response === 'False') {
+        detailContent.innerHTML = '<p>ไม่พบข้อมูลหนัง</p>';
+        return;
+      }
+
+      const poster = (data.Poster && data.Poster !== 'N/A') ? data.Poster : 'https://via.placeholder.com/300x450?text=No+Image';
+      const html = `
+        <div class="flex gap-6">
+          <img src="${poster}" alt="${escapeHtml(data.Title)}" class="w-48 rounded object-cover" />
+          <div class="flex-1">
+            <h2 class="text-2xl font-bold">${escapeHtml(data.Title)} <span class="text-gray-500">(${escapeHtml(data.Year)})</span></h2>
+            <p class="text-sm text-gray-600 mt-2">${escapeHtml(data.Genre)} • ${escapeHtml(data.Language)} • IMDb ${escapeHtml(data.imdbRating || '-')}</p>
+            <p class="mt-4 text-gray-800">${escapeHtml(data.Plot)}</p>
+
+            <div class="mt-4 flex gap-2">
+              <button id="detail-fav-btn" class="px-4 py-2 border rounded">${isFav(data.imdbID) ? '♥ อยู่ในรายการ' : '♡ เพิ่มในคลัง'}</button>
+              <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(data.Title + ' trailer')}" target="_blank" class="px-4 py-2 border rounded">ดูตัวอย่าง (YouTube)</a>
+            </div>
+
+            <div class="mt-4">
+              <h4 class="font-semibold">แท็ก</h4>
+              <div class="flex gap-2 mt-2 flex-wrap">
+                ${ (data.Genre || '').split(',').map(g => `<button class="tag-btn px-3 py-1 rounded bg-gray-100 text-sm" data-tag="${escapeHtml(g.trim())}">${escapeHtml(g.trim())}</button>`).join('') }
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      detailContent.innerHTML = html;
+
+      // bind fav btn
+      document.getElementById('detail-fav-btn').onclick = () => {
+        toggleFavLocal({ imdbID: data.imdbID, Title: data.Title, Year: data.Year, Poster: data.Poster });
+        document.getElementById('detail-fav-btn').textContent = isFav(data.imdbID) ? '♥ อยู่ในรายการ' : '♡ เพิ่มในคลัง';
+        renderFavsPanel(); // update panel if open
+      };
+
+      // bind tag buttons
+      detailContent.querySelectorAll('.tag-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const tag = e.currentTarget.getAttribute('data-tag');
+          detailModal.style.display = 'none';
+          discoverQuery.value = tag;
+          doSearch(tag);
+        });
+      });
+    }
+
+    // ปิด modal
+    function closeDetail() {
+      detailModal.style.display = 'none';
+      detailContent.innerHTML = '';
+    }
+
+    // บันทึก favorites ใน localStorage
+    function getFavs() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch (e) {
+        return [];
+      }
+    }
+    function setFavs(arr) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+    }
+    function isFav(imdbID) {
+      return getFavs().some(f => f.imdbID === imdbID);
+    }
+    function toggleFavLocal(item) {
+      const favs = getFavs();
+      const exists = favs.find(f => f.imdbID === item.imdbID);
+      let next;
+      if (exists) next = favs.filter(f => f.imdbID !== item.imdbID);
+      else next = [...favs, { imdbID: item.imdbID, Title: item.Title, Year: item.Year, Poster: item.Poster }];
+      setFavs(next);
+      renderFavsPanel();
+    }
+
+    // แสดงรายการโปรดใน panel
+    function renderFavsPanel() {
+      const favs = getFavs();
+      favsList.innerHTML = '';
+      if (!favs.length) {
+        noFavsText.style.display = 'block';
+        return;
+      }
+      noFavsText.style.display = 'none';
+      favs.forEach(f => {
+        const row = document.createElement('div');
+        row.className = 'flex gap-3 items-center bg-gray-50 p-2 rounded';
+        const img = document.createElement('img');
+        img.src = (f.Poster && f.Poster !== 'N/A') ? f.Poster : 'https://via.placeholder.com/80x120?text=No+Image';
+        img.className = 'w-16 rounded object-cover';
+        const meta = document.createElement('div');
+        meta.className = 'flex-1';
+        meta.innerHTML = `<div class="font-semibold">${escapeHtml(f.Title)}</div><div class="text-sm text-gray-500">${escapeHtml(f.Year || '')}</div>`;
+        const btns = document.createElement('div');
+        btns.innerHTML = `<button class="px-2 py-1 border rounded mr-2 open-detail" data-id="${escapeHtml(f.imdbID)}">ดู</button>
+                          <button class="px-2 py-1 border rounded remove-fav" data-id="${escapeHtml(f.imdbID)}">ลบ</button>`;
+        row.appendChild(img);
+        row.appendChild(meta);
+        row.appendChild(btns);
+        favsList.appendChild(row);
+      });
+
+      // bind actions
+      favsList.querySelectorAll('.remove-fav').forEach(b => {
+        b.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-id');
+          const next = getFavs().filter(x => x.imdbID !== id);
+          setFavs(next);
+          renderFavsPanel();
+        });
+      });
+      favsList.querySelectorAll('.open-detail').forEach(b => {
+        b.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-id');
+          favsPanel.style.display = 'none';
+          openDetail(id);
+        });
+      });
+    }
+
+    // ฟังก์ชันค้นหา (หลัก)
+    async function doSearch(q) {
+      resultsTitle.textContent = `ผลการค้นหา: "${q}"`;
+      resultsGrid.innerHTML = '';
+      resultsMsg.textContent = 'กำลังค้นหา...';
+      const resp = await omdbSearch(q, 1);
+      if (!resp || resp.Response === 'False') {
+        resultsMsg.textContent = resp && resp.Error ? resp.Error : 'ไม่พบผลลัพธ์';
+        return;
+      }
+      renderResults(resp.Search);
+    }
+
+    // ช่วยป้องกัน XSS เล็กน้อยสำหรับ text ที่จะแสดงเป็น HTML
+    function escapeHtml(s) {
+      if (!s) return '';
+      return String(s)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    /***** Events *****/
+    // initial render
+    renderTags();
+    // show some trending example on load (best-effort)
+    (async function loadInitial() {
+      const res = await omdbSearch('witch'); // ตัวอย่างจาก mockup
+      if (res && res.Response !== 'False') {
+        resultsTitle.textContent = 'หนังมาแรงในสัปดาห์นี้';
+        renderResults(res.Search.slice(0, 9));
+      } else {
+        resultsMsg.textContent = 'ไม่สามารถโหลดตัวอย่างได้ (ตรวจสอบคีย์หรือเน็ต)';
+      }
+    })();
+
+    // discover button
+    discoverBtn.addEventListener('click', () => {
+      const q = discoverQuery.value.trim();
+      if (!q) return;
+      doSearch(q);
+    });
+
+    // nav search (header)
+    navSearchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = navSearchInput.value.trim();
+      if (!q) return;
+      discoverQuery.value = q;
+      doSearch(q);
+    });
+
+    // modal close
+    closeModalBtn.addEventListener('click', closeDetail);
+    detailModal.addEventListener('click', (ev) => {
+      if (ev.target === detailModal) closeDetail();
+    });
+
+    // favs panel toggle
+    openFavsBtn.addEventListener('click', () => {
+      renderFavsPanel();
+      favsPanel.style.display = favsPanel.style.display === 'block' ? 'none' : 'block';
+    });
+    closeFavsBtn.addEventListener('click', () => favsPanel.style.display = 'none');
+
+    // keyboard shortcuts: Esc to close modal or favs
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (detailModal.style.display === 'flex') closeDetail();
+        if (favsPanel.style.display === 'block') favsPanel.style.display = 'none';
+      }
+    });
+
+  </script>
+</body>
+</html>
